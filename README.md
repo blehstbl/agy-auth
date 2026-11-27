@@ -10,12 +10,12 @@ Requires Go 1.24 or later to build. The resulting executable needs neither Node 
 
 ```powershell
 go build -trimpath -ldflags="-s -w" -o bin/agy-auth.exe ./cmd/agy-auth
-.ingy-auth.exe help
+.\bin\agy-auth.exe help
 ```
 
 ## Initial setup
 
-1. Close all `agy` CLI sessions. Save any work in Desktop before running the switcher; Desktop is closed and restarted automatically if running.
+1. Close all `agy` CLI sessions. Save any work in Desktop before running the switcher; Desktop is closed before capture/switch. The add command reopens it if it was running; switching leaves it closed by default.
 2. While account A is authenticated in official Antigravity, run `agy-auth add --alias personal`. This saves the shared credential and a stopped Desktop session.
 3. Authenticate account B through official Antigravity, then run `agy-auth add --alias work`. The switcher never opens an OAuth flow or refreshes a token.
 4. Run `agy-auth switch personal`, `agy-auth switch work`, or `agy-auth switch -` to toggle to the previous account.
@@ -29,11 +29,14 @@ agy-auth add --alias personal
 agy-auth list
 agy-auth list --json
 agy-auth switch personal
+agy-auth switch personal --relaunch
 agy-auth switch -
 agy-auth remove work
 agy-auth status
 agy-auth recover
 ```
+
+After switching, open the normal Antigravity app from your taskbar, Start menu or desktop shortcut. It reads the selected account from the same default profile. Use `switch personal --relaunch` to launch it automatically instead. A shortcut configured with a custom profile must match the switcher's profile configuration.
 
 `switch` with no selector prints a short numbered picker. Selectors accept a row number, alias, email or account ID. `remove` deletes the saved account, leaving the official live session and historical backups intact. Encrypted session backups retain the last five successful switches; encrypted active-token and metadata backups keep upstream retention. No plaintext credential export is provided.
 

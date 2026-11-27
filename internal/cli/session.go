@@ -286,7 +286,7 @@ func (a *App) recover() (result error) {
 	if err != nil {
 		return err
 	}
-	wasRunning, err := a.stopDesktop()
+	_, err = a.stopDesktop()
 	if err != nil {
 		return err
 	}
@@ -297,10 +297,10 @@ func (a *App) recover() (result error) {
 		return err
 	}
 	fmt.Fprintln(a.Out, "Recovered the state from before the interrupted switch.")
-	return a.restart(wasRunning || state.Restart)
+	return a.restart(state.Restart)
 }
 
-func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target string) (result error) {
+func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target string, relaunch ...bool) (result error) {
 	if err := a.requireCLIStopped(); err != nil {
 		return err
 	}
@@ -322,21 +322,21 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if target != "cli" && a.Desktop != nil && desktop.HasProfile(a.Desktop.ConfigDir) && (!incoming.HasDesktop || len(incoming.Desktop) == 0) {
 		return errors.New("selected account has no captured Desktop session; use --target cli or capture Desktop first")
 	}
-	wasRunning, err := a.stopDesktop()
+	_, err = a.stopDesktop()
 	if err != nil {
 		return err
 	}
-	restart := true
+	restart := len(relaunch) > 0 && relaunch[0]
 	defer func() {
 		if restart {
-			result = errors.Join(result, a.restart(wasRunning))
+			result = errors.Join(result, a.restart(true))
 		}
 	}()
 	before, err := a.capture(target != "cli")
 	if err != nil {
 		return err
 	}
-	before.Restart = wasRunning
+	before.Restart = restart
 	// Preserve the current official refresh result before restoring the incoming account.
 	outgoingRaw, err := a.liveToken(before, target)
 	if err != nil {

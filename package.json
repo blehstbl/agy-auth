@@ -1,6 +1,6 @@
 {
   "name": "@blehstbl/agy-auth-offline",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Offline local Antigravity session switcher for Windows",
   "license": "MIT",
   "author": "ahmad fikril <fikrildev@gmail.com>",

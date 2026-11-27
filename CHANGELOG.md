@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-11-27
+
+- Account switching leaves Desktop closed by default; add --relaunch to launch it explicitly. Interrupted switch journals preserve this preference.
+
+
 ## [0.6.0] - 2026-11-27
 
 ### Changed

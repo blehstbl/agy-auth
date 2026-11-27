@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -308,4 +309,59 @@ func TestCLIOnlyWithoutDesktop(t *testing.T) {
 	}
 	command(t, a, "switch", "first", "--target", "cli")
 	command(t, a, "switch", "second", "--target", "cli")
+}
+
+func TestSwitchLaunchIsExplicit(t *testing.T) {
+	for _, initiallyRunning := range []bool{false, true} {
+		for _, requested := range []bool{false, true} {
+			t.Run(fmt.Sprintf("running=%v/relaunch=%v", initiallyRunning, requested), func(t *testing.T) {
+				a := testApp(t)
+				live(t, a, "first", "one")
+				command(t, a, "add", "--alias", "first")
+				live(t, a, "second", "two")
+				command(t, a, "add", "--alias", "second")
+				running := initiallyRunning
+				starts, stops := 0, 0
+				a.Desktop.Ops = &desktop.ProcessOps{
+					FindProcesses: func() ([]int, error) {
+						if running {
+							return []int{99}, nil
+						}
+						return nil, nil
+					},
+					KillProcess:  func(int) error { running = false; stops++; return nil },
+					StartProcess: func(string) error { running = true; starts++; return nil },
+				}
+				args := []string{"switch", "first"}
+				if requested {
+					args = append(args, "--relaunch")
+				}
+				command(t, a, args...)
+				if running != requested {
+					t.Fatal("launch policy was not honored")
+				}
+				wantStarts := 0
+				if requested {
+					wantStarts = 1
+				}
+				if starts != wantStarts {
+					t.Fatal("unexpected launch count")
+				}
+				if initiallyRunning && stops != 1 {
+					t.Fatal("running Desktop was not stopped")
+				}
+				entries, err := os.ReadDir(filepath.Join(a.Store.Dir, "session-backups"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				state, err := a.loadState(filepath.Join(a.Store.Dir, "session-backups", entries[0].Name()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if state.Restart != requested {
+					t.Fatal("journal did not record requested launch policy")
+				}
+			})
+		}
+	}
 }

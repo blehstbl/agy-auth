@@ -18,7 +18,7 @@ import (
 	"github.com/fikrilal/agy-auth/internal/registry"
 )
 
-var Version = "0.6.0"
+var Version = "0.6.1"
 
 type App struct {
 	CheckCLI func() error
@@ -70,6 +70,7 @@ func (a *App) run(args []string) error {
 	alias := fs.String("alias", "", "account label for add")
 	target := fs.String("target", "all", "all, desktop, or cli; OS credential is shared")
 	asJSON := fs.Bool("json", false, "JSON output")
+	relaunch := fs.Bool("relaunch", false, "launch Desktop after switching")
 	// Accept options after selectors, as users naturally type switch personal --target desktop.
 	var flags, selectors []string
 	for i := 0; i < len(args); i++ {
@@ -172,7 +173,7 @@ func (a *App) run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return a.switchTo(reg, acc, *target)
+		return a.switchTo(reg, acc, *target, *relaunch)
 	case "remove", "rm":
 		if fs.NArg() != 1 {
 			return errors.New("remove requires one account selector")
@@ -211,7 +212,7 @@ const helpText = `agy-auth: offline Antigravity account switcher
 
   add --alias personal [--target all|desktop|cli]
   list [--json]
-  switch personal [--target all|desktop|cli]
+  switch personal [--target all|desktop|cli] [--relaunch]
   switch -
   remove personal
   status
@@ -219,7 +220,8 @@ const helpText = `agy-auth: offline Antigravity account switcher
   version
 
 Authenticate using official Antigravity only. Close all agy CLI sessions before
-adding, switching, or recovering. Desktop closes and restarts automatically.
+adding, switching, or recovering. Switching leaves Desktop closed by default.
+Use --relaunch to open Desktop after switching, or launch it yourself.
 CLI and Desktop share an OS credential: target selection cannot isolate accounts.
 Saved sessions and backups are encrypted; Google may still require sign-in if a
 session is revoked. No quota, OAuth, refresh, telemetry, or update requests.`
