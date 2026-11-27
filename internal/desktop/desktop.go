@@ -523,6 +523,10 @@ func (m *Manager) Terminate(pid int, timeout time.Duration) error {
 		return nil
 	}
 
+	if handled, err := stopBackgroundProcesses(m); handled {
+		return err
+	}
+
 	_ = signalTerminate(pid)
 
 	deadline := time.Now().Add(timeout)
@@ -530,6 +534,9 @@ func (m *Manager) Terminate(pid int, timeout time.Duration) error {
 	var mainExitedAt time.Time
 
 	for time.Now().Before(deadline) {
+		if handled, err := stopBackgroundProcesses(m); handled {
+			return err
+		}
 		mainAlive := isProcessAlive(pid)
 		if !mainAlive {
 			if m.Ops != nil {
@@ -538,6 +545,9 @@ func (m *Manager) Terminate(pid int, timeout time.Duration) error {
 			rem, _ := m.RunningPIDs()
 			if len(rem) == 0 {
 				return nil
+			}
+			if handled, err := stopBackgroundProcesses(m); handled {
+				return err
 			}
 			if mainExitedAt.IsZero() {
 				mainExitedAt = time.Now()

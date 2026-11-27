@@ -7,6 +7,8 @@ import (
 	"syscall"
 )
 
+func stopBackgroundProcesses(m *Manager) (bool, error) { return false, nil }
+
 func detachSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
 		Setpgid: true,

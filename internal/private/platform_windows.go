@@ -28,7 +28,36 @@ func Protect(path string, dir bool) error {
 	if err != nil {
 		return err
 	}
+	// Reapplying an identical inheritable DACL walks descendants on Windows.
+	// The shared .gemini directory can contain thousands of unrelated files.
+	// Re-read the current ACL each time so externally weakened access is repaired.
+	if current, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION); err == nil {
+		control, _, controlErr := current.Control()
+		existing, _, aclErr := current.DACL()
+		if controlErr == nil && aclErr == nil && control&windows.SE_DACL_PROTECTED != 0 && sameACL(existing, acl) {
+			return nil
+		}
+	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
+}
+
+func sameACL(a, b *windows.ACL) bool {
+	if a == nil || b == nil || a.AceCount != b.AceCount {
+		return false
+	}
+	for i := uint32(0); i < uint32(a.AceCount); i++ {
+		var x, y *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(a, i, &x) != nil || windows.GetAce(b, i, &y) != nil {
+			return false
+		}
+		if x.Header.AceSize != y.Header.AceSize {
+			return false
+		}
+		if !bytes.Equal(unsafe.Slice((*byte)(unsafe.Pointer(x)), int(x.Header.AceSize)), unsafe.Slice((*byte)(unsafe.Pointer(y)), int(y.Header.AceSize))) {
+			return false
+		}
+	}
+	return true
 }
 
 func blob(data []byte) windows.DataBlob {

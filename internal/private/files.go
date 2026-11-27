@@ -2,6 +2,7 @@
 package private
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -23,6 +24,11 @@ func WriteFile(path string, data []byte) error {
 		return err
 	}
 	if err := Dir(filepath.Dir(path)); err != nil {
+		return err
+	}
+	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
+		return Protect(path, false)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".agy-private-*")

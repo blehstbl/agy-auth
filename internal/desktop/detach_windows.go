@@ -11,8 +11,77 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
+
+// Windowless helpers cannot acknowledge taskkill's graceful window-close
+// request. Stop them directly once no visible Antigravity window remains.
+func stopBackgroundProcesses(m *Manager) (bool, error) {
+	pids, err := m.RunningPIDs()
+	if err != nil {
+		return true, err
+	}
+	handled, err := stopWindowless(pids, visibleProcessWindow, func(pid int) error {
+		p, err := os.FindProcess(pid)
+		if err != nil {
+			return err
+		}
+		return p.Kill()
+	})
+	if !handled || err != nil {
+		return handled, err
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		remaining, err := m.RunningPIDs()
+		if err != nil {
+			return true, err
+		}
+		if len(remaining) == 0 {
+			return true, nil
+		}
+		if time.Now().After(deadline) {
+			return true, ErrRunningProcess
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func stopWindowless(pids []int, visible func([]int) (bool, error), kill func(int) error) (bool, error) {
+	shown, err := visible(pids)
+	if err != nil {
+		return true, err
+	}
+	if shown {
+		return false, nil
+	}
+	var errs []error
+	for _, pid := range pids {
+		if err := kill(pid); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			errs = append(errs, err)
+		}
+	}
+	return true, errors.Join(errs...)
+}
+
+func visibleProcessWindow(pids []int) (bool, error) {
+	set := make(map[uint32]bool, len(pids))
+	for _, pid := range pids {
+		set[uint32(pid)] = true
+	}
+	shown := false
+	callback := syscall.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
+		var owner uint32
+		_, err := windows.GetWindowThreadProcessId(windows.HWND(hwnd), &owner)
+		if err == nil && set[owner] && windows.IsWindowVisible(windows.HWND(hwnd)) {
+			shown = true
+		}
+		return 1
+	})
+	err := windows.EnumWindows(callback, nil)
+	return shown, err
+}
 
 func detachSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
@@ -84,6 +153,9 @@ func findWindowsProcesses(binPath string) ([]int, error) {
 		}
 		h, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.ProcessID)
 		if openErr != nil {
+			if errors.Is(openErr, windows.ERROR_INVALID_PARAMETER) {
+				continue
+			}
 			if strings.EqualFold(name, filepath.Base(binPath)) {
 				return nil, openErr
 			}

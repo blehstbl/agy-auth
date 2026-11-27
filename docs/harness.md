@@ -197,3 +197,5 @@ The offline-network lint rejects network imports in production session packages.
 The original online CLI tests were replaced with lifecycle and recovery tests for the reduced command set; no network OAuth/quota implementation remains. See [ADR 0006](adr/0006-offline-windows-switcher.md).
 
 Git attributes enforce LF for source and docs so gofmt checks are stable on Windows checkouts. CI runs the same ci profile on Windows and Linux.
+
+Private-write regression tests verify unchanged file identity, changed writes, repair of externally weakened Windows DACLs and credential-free switch timing diagnostics.

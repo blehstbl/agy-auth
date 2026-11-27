@@ -2,7 +2,7 @@
 
 A small local session switcher for the official Google Antigravity Desktop app and CLI. Forked from [fikrilal/agy-auth](https://github.com/fikrilal/agy-auth), retaining its credential formats, encrypted token snapshots, registry and backups. Windows is the supported host; other platforms are build targets, not validated desktop environments.
 
-**Read [the terms review](docs/terms-review.md) before using this. Offline operation does not mean Google permits a third-party account switcher.** No live account switching was performed during development.
+**Read [the terms review](docs/terms-review.md) before using this. Offline operation does not mean Google permits a third-party account switcher.** Automated tests use fake sessions; live account validation is performed by the user.
 
 ## Build and run
 
@@ -65,3 +65,7 @@ go run ./cmd/harness verify --profile ci
 ```
 
 Tests use fake sessions and temporary directories, including A/B/A, preservation of refreshed tokens, rollback, interrupted recovery, encryption, Windows ACLs/DPAPI, locks and mismatched accounts. Actual Google session validity, official refresh after expiry, and logout revocation cannot be established by these offline tests. See [security](SECURITY.md), [architecture decision](docs/adr/0006-offline-windows-switcher.md) and [terms review](docs/terms-review.md). Historical upstream documentation and plans describe the original tool and are superseded where they conflict with this README.
+
+For a slow switch, run `agy-auth switch personal --timings` to print local stage durations. Timing output contains stage names and elapsed time, not credentials. Windows permissions are rechecked each time, but an already-correct protected ACL is not reapplied to descendants. Unchanged file contents are retained without a temp-file replacement while their permissions are still verified.
+
+On Windows, background helpers are stopped directly once no visible Antigravity window remains. Visible app windows retain graceful closure. The switcher verifies process exit before copying authentication files.

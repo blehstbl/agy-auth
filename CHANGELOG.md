@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-11-27
+
+- Stop windowless Windows background helpers directly instead of waiting for a graceful window-close timeout; verify process exit before restoring session files.
+- Avoid resetting already-correct Windows DACLs and rewriting unchanged files; retain live ACL verification and repair. Remove duplicate fallback writes and repeated Desktop snapshot merging. Add --timings switch diagnostics without credential output.
+
+
 ## [0.6.1] - 2026-11-27
 
 - Account switching leaves Desktop closed by default; add --relaunch to launch it explicitly. Interrupted switch journals preserve this preference.

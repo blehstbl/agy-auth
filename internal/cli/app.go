@@ -18,10 +18,11 @@ import (
 	"github.com/fikrilal/agy-auth/internal/registry"
 )
 
-var Version = "0.6.1"
+var Version = "0.6.2"
 
 type App struct {
 	CheckCLI func() error
+	Timings  bool
 	In       io.Reader
 	Out, Err io.Writer
 	Store    *registry.Store
@@ -70,6 +71,7 @@ func (a *App) run(args []string) error {
 	alias := fs.String("alias", "", "account label for add")
 	target := fs.String("target", "all", "all, desktop, or cli; OS credential is shared")
 	asJSON := fs.Bool("json", false, "JSON output")
+	timings := fs.Bool("timings", false, "print local switch stage durations")
 	relaunch := fs.Bool("relaunch", false, "launch Desktop after switching")
 	// Accept options after selectors, as users naturally type switch personal --target desktop.
 	var flags, selectors []string
@@ -90,6 +92,7 @@ func (a *App) run(args []string) error {
 	} else if err != nil {
 		return err
 	}
+	a.Timings = *timings
 	if *target != "all" && *target != "desktop" && *target != "cli" {
 		return errors.New("target must be all, desktop, or cli")
 	}
@@ -212,7 +215,7 @@ const helpText = `agy-auth: offline Antigravity account switcher
 
   add --alias personal [--target all|desktop|cli]
   list [--json]
-  switch personal [--target all|desktop|cli] [--relaunch]
+  switch personal [--target all|desktop|cli] [--relaunch] [--timings]
   switch -
   remove personal
   status

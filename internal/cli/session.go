@@ -301,6 +301,8 @@ func (a *App) recover() (result error) {
 }
 
 func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target string, relaunch ...bool) (result error) {
+	mark := a.switchTimer()
+	defer mark("total")
 	if err := a.requireCLIStopped(); err != nil {
 		return err
 	}
@@ -322,10 +324,12 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if target != "cli" && a.Desktop != nil && desktop.HasProfile(a.Desktop.ConfigDir) && (!incoming.HasDesktop || len(incoming.Desktop) == 0) {
 		return errors.New("selected account has no captured Desktop session; use --target cli or capture Desktop first")
 	}
+	mark("load saved session")
 	_, err = a.stopDesktop()
 	if err != nil {
 		return err
 	}
+	mark("stop Desktop")
 	restart := len(relaunch) > 0 && relaunch[0]
 	defer func() {
 		if restart {
@@ -336,6 +340,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if err != nil {
 		return err
 	}
+	mark("capture current session")
 	before.Restart = restart
 	// Preserve the current official refresh result before restoring the incoming account.
 	outgoingRaw, err := a.liveToken(before, target)
@@ -355,9 +360,9 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 		if k != "registry" {
 			outgoingState.Files[k] = v
 		}
-		if err := a.preserveDesktop(outgoing.ID, &outgoingState); err != nil {
-			return err
-		}
+	}
+	if err := a.preserveDesktop(outgoing.ID, &outgoingState); err != nil {
+		return err
 	}
 	if err := a.saveState(a.bundlePath(outgoing.ID), &outgoingState); err != nil {
 		return err
@@ -365,6 +370,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if err := a.Store.SaveToken(outgoing.ID, outgoingRaw); err != nil {
 		return err
 	}
+	mark("save outgoing session")
 	if outgoing.ID == account.ID {
 		if reg.Active != account.ID {
 			reg.Previous = reg.Active
@@ -379,6 +385,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if err := a.saveState(a.journalPath(), before); err != nil {
 		return err
 	}
+	mark("write recovery journal")
 	committed := false
 	defer func() {
 		if committed {
@@ -397,6 +404,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if err := a.Storage.RestoreKeyring(raw); err != nil {
 		return err
 	}
+	mark("write shared credential")
 	if err := private.WriteFile(a.Storage.FilePath, raw); err != nil {
 		return err
 	}
@@ -413,14 +421,10 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 			return err
 		}
 	}
+	mark("write token files and settings")
 	if target != "cli" && a.Desktop != nil {
 		if incoming.HasDesktop {
 			if err := a.Desktop.ApplyBundle(incoming.Desktop); err != nil {
-				return err
-			}
-		}
-		if a.Storage.DesktopFilePath != "" {
-			if err := private.WriteFile(a.Storage.DesktopFilePath, raw); err != nil {
 				return err
 			}
 		}
@@ -428,6 +432,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 			return err
 		}
 	}
+	mark("restore Desktop session")
 	reg.Previous = outgoing.ID
 	reg.Active = account.ID
 	for i := range reg.Accounts {
@@ -444,6 +449,7 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 	if err := os.Remove(a.journalPath()); err != nil {
 		return err
 	}
+	mark("commit registry and backup")
 	committed = true
 	fmt.Fprintf(a.Out, "Switched to %s. Official Antigravity will refresh the session when needed.\n", account.DisplayName())
 	return nil
@@ -533,4 +539,20 @@ func (a *App) binding() string {
 	}
 	raw, _ := json.Marshal(locations)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+func (a *App) switchTimer() func(string) {
+	start := time.Now()
+	last := start
+	return func(label string) {
+		now := time.Now()
+		if a.Timings {
+			elapsed := now.Sub(last)
+			if label == "total" {
+				elapsed = now.Sub(start)
+			}
+			fmt.Fprintf(a.Err, "timing: %s: %s\n", label, elapsed.Round(time.Millisecond))
+		}
+		last = now
+	}
 }

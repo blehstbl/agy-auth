@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -362,6 +363,26 @@ func TestSwitchLaunchIsExplicit(t *testing.T) {
 					t.Fatal("journal did not record requested launch policy")
 				}
 			})
+		}
+	}
+}
+
+func TestSwitchTimingDiagnosticsDoNotExposeCredentials(t *testing.T) {
+	a := testApp(t)
+	live(t, a, "first", "secret-test-access")
+	command(t, a, "add", "--alias", "first")
+	live(t, a, "second", "other-test-access")
+	command(t, a, "add", "--alias", "second")
+	command(t, a, "switch", "first", "--timings")
+	output := a.Err.(*bytes.Buffer).String()
+	for _, stage := range []string{"load saved session", "capture current session", "write shared credential", "commit registry and backup", "total"} {
+		if !strings.Contains(output, stage) {
+			t.Fatal("missing timing stage " + stage)
+		}
+	}
+	for _, secret := range []string{"secret-test-access", "other-test-access", "refresh-first", "refresh-second"} {
+		if strings.Contains(output, secret) {
+			t.Fatal("timing output leaked a credential")
 		}
 	}
 }
