@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-27
+
+### Changed
+
+- Offline Windows fork: reduced commands to capture, list, switch, remove, status and recovery.
+- Encrypted Desktop session bundles with Network cookies and Local State; stopped-profile capture, refreshed-session preservation, transaction journal and rollback.
+- Current-user DPAPI key wrapping and protected Windows DACLs; exclusive operation locks and path validation.
+- Preserve official installation/updater identifiers without generating replacements.
+- Removed quota APIs, rotation, independent OAuth/refresh, usage views, exports and update requests; dropped terminal/PTY dependencies.
+- Added isolated lifecycle, failure/recovery, Desktop identity, path, lock, ACL/DPAPI and offline-boundary tests. Documented official terms concerns and unverified real-session behavior.
+
+
 ## [0.5.3] - 2026-11-23
 
 ### Added

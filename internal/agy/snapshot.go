@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/fikrilal/agy-auth/internal/private"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,7 +98,7 @@ func (v *SnapshotVault) loadKey(create bool) ([]byte, error) {
 	if v == nil || v.KeyPath == "" {
 		return nil, ErrSnapshotKey
 	}
-	raw, err := os.ReadFile(v.KeyPath)
+	raw, err := readKeyFile(v.KeyPath)
 	if err == nil {
 		key, decodeErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 		if decodeErr != nil || len(key) != snapshotKeyLen {
@@ -119,7 +120,7 @@ func (v *SnapshotVault) loadKey(create bool) ([]byte, error) {
 	for {
 		if err := os.Mkdir(lockPath, 0o700); err == nil {
 			defer os.Remove(lockPath)
-			if raw, err := os.ReadFile(v.KeyPath); err == nil {
+			if raw, err := readKeyFile(v.KeyPath); err == nil {
 				key, decodeErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 				if decodeErr != nil || len(key) != snapshotKeyLen {
 					return nil, fmt.Errorf("%w: invalid key file", ErrSnapshotKey)
@@ -131,14 +132,14 @@ func (v *SnapshotVault) loadKey(create bool) ([]byte, error) {
 				return nil, fmt.Errorf("generate snapshot key: %w", err)
 			}
 			encoded := []byte(base64.StdEncoding.EncodeToString(key))
-			if err := writeFileAtomic(v.KeyPath, encoded, 0o600); err != nil {
+			if err := writeKeyFile(v.KeyPath, encoded); err != nil {
 				return nil, fmt.Errorf("write snapshot key: %w", err)
 			}
 			return key, nil
 		} else if !errors.Is(err, os.ErrExist) {
 			return nil, fmt.Errorf("lock snapshot key: %w", err)
 		}
-		if raw, err := os.ReadFile(v.KeyPath); err == nil {
+		if raw, err := readKeyFile(v.KeyPath); err == nil {
 			key, decodeErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw)))
 			if decodeErr != nil || len(key) != snapshotKeyLen {
 				return nil, fmt.Errorf("%w: invalid key file", ErrSnapshotKey)
@@ -150,4 +151,31 @@ func (v *SnapshotVault) loadKey(create bool) ([]byte, error) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func readKeyFile(path string) ([]byte, error) {
+	if err := private.CheckPath(path); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := private.UnwrapKey(raw)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(raw, plain) {
+		if err := writeKeyFile(path, plain); err != nil {
+			return nil, err
+		}
+	}
+	return plain, nil
+}
+func writeKeyFile(path string, data []byte) error {
+	wrapped, err := private.WrapKey(data)
+	if err != nil {
+		return err
+	}
+	return private.WriteFile(path, wrapped)
 }

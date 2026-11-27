@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fikrilal/agy-auth/internal/private"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -281,7 +282,7 @@ func (s *Store) SaveToken(id string, raw []byte) error {
 			}
 		}
 		if bytes.Equal(existingPlain, raw) && (encrypted || s.Vault == nil) {
-			return os.Chmod(path, 0o600)
+			return private.Protect(path, false)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -385,6 +386,9 @@ func (s *Store) InstallationOwner(value string) (string, error) {
 	value = agy.NormalizeInstallationID(value)
 	if value == "" {
 		return "", agy.ErrInvalidInstallationID
+	}
+	if info, err := os.Stat(s.AccountsDir); err == nil && !info.IsDir() {
+		return "", fmt.Errorf("expected directory: %s", s.AccountsDir)
 	}
 	entries, err := os.ReadDir(s.AccountsDir)
 	if err != nil {
@@ -514,6 +518,9 @@ func (s *Store) desktopUUIDOwner(fileName, label, value, skip string) (string, e
 	value = agy.NormalizeInstallationID(value)
 	if value == "" {
 		return "", agy.ErrInvalidInstallationID
+	}
+	if info, err := os.Stat(s.DesktopDir); err == nil && !info.IsDir() {
+		return "", fmt.Errorf("expected directory: %s", s.DesktopDir)
 	}
 	entries, err := os.ReadDir(s.DesktopDir)
 	if err != nil {
@@ -1085,41 +1092,5 @@ func dedupe(accounts []Account) []Account {
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
-		return os.Chmod(path, mode)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	return os.Chmod(path, mode)
+	return private.WriteFile(path, data)
 }

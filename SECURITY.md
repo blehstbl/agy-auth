@@ -1,29 +1,13 @@
 # Security
 
-`agy-auth` handles OAuth access and refresh tokens for Antigravity CLI accounts. Treat those tokens as passwords.
+This fork handles saved OAuth credentials and official Desktop session data. These are password-equivalent secrets. No credentials are sent to any network endpoint by the switcher; official Antigravity owns authentication, refresh and service access.
 
-## Reporting
+Snapshots, session bundles, recovery journals and session backups are AES-256-GCM encrypted. Windows stores the AES key using current-user DPAPI and protected DACLs granting the current user and LocalSystem access. Atomic replacement files receive private permissions before secret bytes are written. Existing portable keys are upgraded on read. Registry and registry backups contain account metadata, not tokens. Unix builds use 0600/0700 and a portable key file; Windows is the validated host.
 
-Please report vulnerabilities privately through GitHub Security Advisories:
+This does not protect against malware running as your Windows user, privileged administrators, a compromised official app, or revocation by Google. Keep secure backups of the Windows profile and switcher store; DPAPI depends on that user profile. Session snapshots include browser session and local storage data and must not be uploaded or committed.
 
-https://github.com/fikrilal/agy-auth/security/advisories/new
+The switcher rejects linked storage paths and mismatched account identities. Capture and restore require stopped Desktop processes. The Windows process scanner includes the installed app's language-server helpers. Close all CLI sessions before operations. There is no guarantee against a user reopening the official apps during a switch, an app changing its private storage format, or hardware/power failure beyond the recovery journal. Validate a backup before relying on it.
 
-Do not open a public issue for token leakage, credential storage flaws, or authentication bypasses.
+Removal forgets saved account files but intentionally retains historical backups and the current official session. Old upstream Desktop snapshots are not retroactively encrypted by this fork; securely handle any existing upstream store before reuse. The switcher does not implement secure erasure on SSDs.
 
-## What is stored
-
-- The active credential is written to the OS keyring (`gemini` / `antigravity`) and the file mirror at `~/.gemini/antigravity-cli/antigravity-oauth-token`.
-- Account snapshots under `~/.config/agy-auth/accounts/` are encrypted with AES-256-GCM. The key is `~/.config/agy-auth/encryption.key` (`0600`); snapshots and the key directory are `0600`/`0700`.
-- Before changing the live credential or registry, timestamped active-credential backups are encrypted under `~/.config/agy-auth/backups/`; registry backups contain metadata only. Files keep the newest 5 of each kind.
-- `export` deliberately writes plaintext credential JSON. Exported files are secrets.
-- No telemetry. Tokens only go to Google OAuth endpoints, the local `agy` binary, and the Code Assist quota API. The update check sends only the package metadata request to `registry.npmjs.org`; it sends no account or token data.
-
-## Trust model
-
-The encryption key sits beside the encrypted snapshots, so someone who can read your entire user account can read both. The key protects against copying or syncing snapshot files without the key, not against a fully compromised session. Treat `~/.config/agy-auth` like a password store: use full-disk encryption, lock your OS session, and protect `encryption.key` separately. Losing the key makes encrypted snapshots unrecoverable.
-
-Review the [user guide](docs/user-guide.md#storage-and-switching) for paths and export behavior.
-
-## Supported versions
-
-Only the latest release receives security fixes.
+Report flaws privately through the fork's GitHub security channel. Do not include real tokens, encryption keys, browser cookies, or recovery bundles in issues or logs. Read [the terms review](docs/terms-review.md): technical security is not permission to use the tool under Google's terms.

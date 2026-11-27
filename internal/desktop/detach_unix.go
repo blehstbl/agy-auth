@@ -45,3 +45,5 @@ func signalKill(pid int) error {
 	}
 	return proc.Signal(syscall.SIGKILL)
 }
+
+func findWindowsProcesses(binPath string) ([]int, error) { return nil, nil }

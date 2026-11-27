@@ -3,10 +3,15 @@
 package desktop
 
 import (
+	"errors"
+	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
+	"unsafe"
 )
 
 func detachSysProcAttr() *syscall.SysProcAttr {
@@ -52,4 +57,58 @@ func signalKill(pid int) error {
 		return nil
 	}
 	return proc.Kill()
+}
+
+// Scan executable paths so orphaned embedded language servers also block restore.
+func findWindowsProcesses(binPath string) ([]int, error) {
+	if binPath == "" {
+		binPath = DefaultBinaryPath()
+	}
+	binPath = filepath.Clean(binPath)
+	install := strings.ToLower(filepath.Dir(binPath)) + string(filepath.Separator)
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snap)
+	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	var mains, helpers []int
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		name := strings.ToLower(windows.UTF16ToString(e.ExeFile[:]))
+		if e.ProcessID == uint32(os.Getpid()) {
+			continue
+		}
+		relevant := strings.EqualFold(name, filepath.Base(binPath)) || strings.Contains(name, "language_server")
+		if !relevant {
+			continue
+		}
+		h, openErr := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, e.ProcessID)
+		if openErr != nil {
+			if strings.EqualFold(name, filepath.Base(binPath)) {
+				return nil, openErr
+			}
+			continue
+		}
+		buf := make([]uint16, 32768)
+		n := uint32(len(buf))
+		queryErr := windows.QueryFullProcessImageName(h, 0, &buf[0], &n)
+		windows.CloseHandle(h)
+		if queryErr != nil {
+			return nil, queryErr
+		}
+		exe := strings.ToLower(windows.UTF16ToString(buf[:n]))
+		if !strings.HasPrefix(exe, install) {
+			continue
+		}
+		if strings.EqualFold(exe, binPath) && e.ParentProcessID != 0 {
+			// The main process normally has a parent outside this executable image.
+			mains = append(mains, int(e.ProcessID))
+		} else {
+			helpers = append(helpers, int(e.ProcessID))
+		}
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	return append(mains, helpers...), nil
 }

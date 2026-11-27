@@ -1,16 +1,16 @@
 {
-  "name": "@fikrilal/agy-auth",
-  "version": "0.5.3",
-  "description": "Multi-account switcher for Google Antigravity CLI (agy) and the Antigravity Desktop app",
+  "name": "@blehstbl/agy-auth-offline",
+  "version": "0.6.0",
+  "description": "Offline local Antigravity session switcher for Windows",
   "license": "MIT",
   "author": "ahmad fikril <fikrildev@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/fikrilal/agy-auth.git"
+    "url": "git+https://github.com/blehstbl/agy-auth.git"
   },
-  "homepage": "https://github.com/fikrilal/agy-auth#readme",
+  "homepage": "https://github.com/blehstbl/agy-auth#readme",
   "bugs": {
-    "url": "https://github.com/fikrilal/agy-auth/issues"
+    "url": "https://github.com/blehstbl/agy-auth/issues"
   },
   "bin": {
     "agy-auth": "npm/bin/agy-auth.js"
@@ -19,7 +19,8 @@
     "npm/",
     "README.md",
     "LICENSE",
-    "assets/"
+    "SECURITY.md",
+    "docs/terms-review.md"
   ],
   "scripts": {
     "build": "go build -o bin/agy-auth ./cmd/agy-auth",
@@ -30,9 +31,6 @@
   "engines": {
     "node": ">=18"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "keywords": [
     "antigravity",
     "agy",
@@ -42,5 +40,6 @@
     "account-switcher",
     "oauth",
     "cli"
-  ]
+  ],
+  "private": true
 }

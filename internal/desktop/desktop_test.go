@@ -255,7 +255,7 @@ func TestParseUnixProcesses(t *testing.T) {
 }
 
 func TestMacOSAppBundle(t *testing.T) {
-	if got := macOSAppBundle("/Applications/Antigravity.app/Contents/MacOS/Antigravity"); got != "/Applications/Antigravity.app" {
+	if got := macOSAppBundle("/Applications/Antigravity.app/Contents/MacOS/Antigravity"); got != filepath.FromSlash("/Applications/Antigravity.app") {
 		t.Fatalf("macOSAppBundle = %q", got)
 	}
 	if got := macOSAppBundle("/usr/local/bin/antigravity"); got != "" {

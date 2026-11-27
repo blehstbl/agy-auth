@@ -1,144 +1,64 @@
-# agy-auth
+# agy-auth (offline Windows fork)
 
-[![npm](https://img.shields.io/npm/v/@fikrilal/agy-auth?label=npm)](https://www.npmjs.com/package/@fikrilal/agy-auth)
-[![CI](https://github.com/fikrilal/agy-auth/actions/workflows/ci.yml/badge.svg)](https://github.com/fikrilal/agy-auth/actions/workflows/ci.yml)
-[![license](https://img.shields.io/github/license/fikrilal/agy-auth)](LICENSE)
+A small local session switcher for the official Google Antigravity Desktop app and CLI. Forked from [fikrilal/agy-auth](https://github.com/fikrilal/agy-auth), retaining its credential formats, encrypted token snapshots, registry and backups. Windows is the supported host; other platforms are build targets, not validated desktop environments.
 
-`agy-auth` is an unofficial multi-account switcher for [Google Antigravity CLI](https://antigravity.google/docs/cli/overview) (`agy`) and the Antigravity Desktop app. Keep personal, work, and test accounts side by side, switch the live CLI credential and the Desktop profile, and see plan and quota limits without signing in again.
+**Read [the terms review](docs/terms-review.md) before using this. Offline operation does not mean Google permits a third-party account switcher.** No live account switching was performed during development.
 
-![Interactive Account Switcher](assets/demo-switch.png)
+## Build and run
 
-## Highlights
+Requires Go 1.24 or later to build. The resulting executable needs neither Node nor Go.
 
-- Switch accounts by row number, alias, email, or account ID.
-- Switch Antigravity CLI and the Desktop app together, or either one with `--target`.
-- See plan, 5-hour, weekly, group, and reset columns in `list` and `switch`.
-- Automatically rotate to accounts with remaining 5-hour quota with `agy-auth rotate`.
-- Compare Antigravity quota groups with `agy-auth usage` and `usage --all`.
-- Use live views with automatic switching away from exhausted groups.
-- Keep encrypted account snapshots and automatic backups.
-
-## Install
-
-npm is the recommended install:
-
-```shell
-npm install -g @fikrilal/agy-auth
-agy-auth version
+```powershell
+go build -trimpath -ldflags="-s -w" -o bin/agy-auth.exe ./cmd/agy-auth
+.ingy-auth.exe help
 ```
 
-Run it without a global install:
+## Initial setup
 
-```shell
-npx @fikrilal/agy-auth list
-```
+1. Close all `agy` CLI sessions. Save any work in Desktop before running the switcher; Desktop is closed and restarted automatically if running.
+2. While account A is authenticated in official Antigravity, run `agy-auth add --alias personal`. This saves the shared credential and a stopped Desktop session.
+3. Authenticate account B through official Antigravity, then run `agy-auth add --alias work`. The switcher never opens an OAuth flow or refreshes a token.
+4. Run `agy-auth switch personal`, `agy-auth switch work`, or `agy-auth switch -` to toggle to the previous account.
 
-> The unscoped npm name `agy-auth` is an unrelated project. Install `@fikrilal/agy-auth`; it provides the `agy-auth` command.
+Official logout may revoke the previous session. If that happens, a saved snapshot cannot restore access; authenticate again through the official app. Do not assume that logging in once will work forever. The first real setup must verify both accounts remain valid. If Google requires sign-in after a switch, use official authentication and capture that session again.
 
-## Quick start
+The authoritative credential and Desktop account metadata must identify the same account during capture. If they disagree, the tool stops instead of guessing. Credential Manager takes precedence; stale fallback mirrors from an earlier official login are ignored, then synchronized during switching. Standalone Desktop capture can use its fallback token even without a CLI token file, but requires a credential whose account identity matches Desktop metadata. Encrypted cookies alone are not sufficient identity evidence.
 
-```shell
-# Add an account directly through Google OAuth.
-agy-auth login --alias personal
-
-# Already signed in with agy? Save that account instead:
-# agy-auth add --alias personal
-
-# Add a second account.
-agy-auth login --gcp --project my-gcp-project --region global --alias work
-
-# Inspect and switch.
+```text
+agy-auth add --alias personal
 agy-auth list
-agy-auth switch work
-
-# Toggle back to the previous account.
+agy-auth list --json
+agy-auth switch personal
 agy-auth switch -
+agy-auth remove work
+agy-auth status
+agy-auth recover
 ```
 
-After switching, restart `agy` and Antigravity Desktop. A running session keeps the old credential and install id in memory. `agy-auth switch` updates the CLI credential and the Desktop profile by default. Pass `--target=cli` or `--target=desktop` to switch one of them. Use `--relaunch` to restart Desktop automatically.
+`switch` with no selector prints a short numbered picker. Selectors accept a row number, alias, email or account ID. `remove` deletes the saved account, leaving the official live session and historical backups intact. Encrypted session backups retain the last five successful switches; encrypted active-token and metadata backups keep upstream retention. No plaintext credential export is provided.
 
-## Commands
+## Shared credentials and targets
 
-| Command | Description |
-|---------|-------------|
-| `agy-auth list [--all] [--active] [--no-sync] [--no-usage] [--live]` | List accounts, plan, and quota |
-| `agy-auth add [--alias <alias>] [--gcp --project <id> [--region <region>]] [--target all\|cli\|desktop]` | Save the account signed in to agy or Desktop |
-| `agy-auth login [--alias <alias>] [--gcp --project <id> [--region <region>]] [--no-browser] [--via-agy] [--relaunch]` | Add an account through Google OAuth |
-| `agy-auth switch [<query>\|-] [--live] [--target all\|cli\|desktop] [--relaunch]` | Switch interactively, by query, or to the previous account |
-| `agy-auth rotate [--target all\|cli\|desktop] [--relaunch] [--force]` | Automatically switch to an account with remaining quota |
-| `agy-auth remove [<query>...] [--all] [--logout] [--yes] [--live]` | Remove stored accounts |
-| `agy-auth alias set <query> <alias>` | Set an alias |
-| `agy-auth alias clear <query>` | Clear an alias |
-| `agy-auth alias list` | List aliases |
-| `agy-auth current` | Print the live agy account |
-| `agy-auth status` | Show storage paths and credential health |
-| `agy-auth usage [<query>] [--all]` | Show or compare quota groups |
-| `agy-auth config live [--interval <seconds>]` | Show or set the live refresh interval |
-| `agy-auth import <file-or-dir> [--alias <alias>] [--gcp --project <id> [--region <region>]] [--activate]` | Import credential JSON |
-| `agy-auth import --purge` | Rebuild the registry from stored snapshots |
-| `agy-auth export [--dir <directory>] [<query>...]` | Export credentials |
-| `agy-auth path` | Print storage locations |
-| `agy-auth clean [--dry-run]` | Prune old backups and orphan snapshots |
-| `agy-auth version [--check]` | Print the version; `--check` queries the latest release |
+Default `--target all` switches the Desktop profile and CLI settings/installation ID together. `--target cli` skips Desktop profile restoration; `--target desktop` skips CLI installation-ID restoration. Both always update the shared OS credential, both configured token fallback files, and CLI account-specific GCP settings. They do not provide independent concurrent account identities. Use `all` for the two-account workflow. A later Desktop capture refuses a mismatched Desktop identity after a CLI-only switch.
 
-Queries match row number, account ID, alias, email, GCP project ID, or account ID prefix.
+No device or installation identifiers are invented. Existing official installation IDs and `.updaterId` are captured and restored. No quota monitoring, automatic account rotation, background polling, network OAuth, token refresh, telemetry, automatic updates, or API requests remain in the switcher. The official apps still communicate normally.
 
-Global options: `--json` for machine-readable output and `--no-color` to disable colors. See the [user guide](docs/user-guide.md#json-output) for JSON details.
+## Storage, backup and recovery
 
-## Quota and live views
+The default store is `%APPDATA%\agy-auth`. It contains encrypted account credentials and `.session` bundles, a DPAPI-protected AES key, a registry with account labels, and encrypted backups. Desktop bundles contain Network/root cookies, Local State, Preferences, app storage, user scope, Local Storage, Session Storage and the official updater ID. Conversation databases, caches and browser partitions are not account-isolated by this tool.
 
-`agy-auth list` shows the current plan and the limiting 5-hour/weekly quota groups, including reset times. `agy-auth list --all` (or `agy-auth usage --all`) shows every group for every stored account:
+Before switching, current official credentials and Desktop state are saved. An encrypted `recovery.enc` journal records the exact original live stores before writes. Failed switches attempt rollback. Interrupted or incomplete switches block normal commands until `agy-auth recover` restores the original state. Recovery never treats unreadable Credential Manager entries as absent. A process lock prevents concurrent switcher instances; it cannot prevent another application from signing in while a switch is underway.
 
-![Quota Groups Comparison](assets/demo-usage.png)
+Back up the whole store using a secure Windows backup. DPAPI keys require the same Windows user/profile to decrypt; copying `encryption.key` to another machine/user is not a portable recovery strategy. Existing upstream plaintext AES keys are wrapped with DPAPI on first use. Existing upstream Desktop folders are not automatically imported: capture again with this version.
 
-```shell
-agy-auth usage --all
+`AGY_AUTH_HOME` overrides the switcher store. Upstream path overrides remain available for isolated tests (`AGY_AUTH_STORAGE=file`, `AGY_AUTH_AGY_TOKEN_FILE`, `AGY_AUTH_DESKTOP_TOKEN_FILE`, `AGY_DESKTOP_HOME`, `AGY_DESKTOP_DATA_DIR`, `AGY_DESKTOP_BIN`). Keep the same configuration when recovering.
+
+## Verification
+
+```powershell
+go run ./cmd/harness verify --profile fast
+go run ./cmd/harness verify --profile full
+go run ./cmd/harness verify --profile ci
 ```
 
-For an interactive view:
-
-```shell
-agy-auth list --live
-agy-auth switch --live
-agy-auth remove --live
-```
-
-In `switch --live`, pressing Enter switches and keeps the view open. The view can also switch automatically when a quota group is exhausted. See the [user guide](docs/user-guide.md#quota-and-live-views) for keys and details.
-
-## Updates
-
-`agy-auth` checks the latest npm release at most once every 24 hours. On an interactive terminal it offers to update in place; otherwise it prints the update command. Run:
-
-```shell
-agy-auth version --check
-```
-
-to check immediately. Disable automatic checks with `AGY_AUTH_NO_UPDATE_CHECK=1`. npm installs update through npm; standalone binaries verify the release checksum before replacing themselves.
-
-## Storage and safety
-
-`agy-auth` uses the same credential storage as `agy` (OS keyring with a file fallback). Account snapshots and active-credential backups are encrypted with AES-256-GCM. `agy-auth path` prints the storage locations.
-
-> Back up `~/.config/agy-auth/encryption.key` separately. Without it, encrypted snapshots cannot be recovered. Exported credentials are plaintext; delete them after use.
-
-See [Security](SECURITY.md) and the [user guide](docs/user-guide.md#storage-and-switching) for the trust model and recovery details.
-
-## Requirements
-
-- Antigravity CLI (`agy`) for command-line use. `agy-auth login` discovers the OAuth client from the installed CLI. Signing in to `agy` first is only needed for `agy-auth add` and for running `agy` after a switch.
-- Antigravity Desktop is optional. When it is installed, `add` and `switch` snapshot and restore its profile. The default target is both CLI and Desktop.
-- Linux, macOS, or Windows. Linux uses a Secret Service provider when available and otherwise falls back to file storage.
-- Node.js 18+ for the npm package. The package bundles prebuilt binaries, so no Go toolchain is required.
-
-## Learn more
-
-- [User guide](docs/user-guide.md) — storage, quota, OAuth, JSON, environment variables
-- [Security](SECURITY.md) — credential handling and reporting
-- [Internals](docs/internals.md) — implementation details
-- [Contributing](CONTRIBUTING.md) and [Development](docs/development.md) — building and testing
-- [Release process](docs/release.md) and [Changelog](CHANGELOG.md)
-- [Documentation index](docs/README.md)
-
-## Disclaimer
-
-This project is not affiliated with Google. Use it at your own risk. The default OAuth login uses the same public client as Antigravity CLI; review Google's terms and your account policies before using it with a work or enterprise account.
+Tests use fake sessions and temporary directories, including A/B/A, preservation of refreshed tokens, rollback, interrupted recovery, encryption, Windows ACLs/DPAPI, locks and mismatched accounts. Actual Google session validity, official refresh after expiry, and logout revocation cannot be established by these offline tests. See [security](SECURITY.md), [architecture decision](docs/adr/0006-offline-windows-switcher.md) and [terms review](docs/terms-review.md). Historical upstream documentation and plans describe the original tool and are superseded where they conflict with this README.

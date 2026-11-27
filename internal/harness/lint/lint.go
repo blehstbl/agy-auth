@@ -32,6 +32,7 @@ var Rules = []RuleInfo{
 	{"json-boundary", "CLI code must emit JSON through emitJSON, not ad-hoc encoders."},
 	{"keyring-boundary", "Only internal/agy/storage.go may talk to the OS keyring directly."},
 	{"atomic-writes", "Credential and registry writes must use the atomic write helper."},
+	{"offline-network", "Production session packages must not import network clients."},
 	{"architecture", "Internal packages must respect the declared import graph."},
 	{"no-panic", "Library packages must return errors instead of panicking."},
 	{"no-os-exit", "Only cmd/* main packages may call os.Exit."},
@@ -85,6 +86,7 @@ func Check(root string, files []string) ([]Finding, error) {
 		findings = append(findings, checkKeyringBoundary(info)...)
 		findings = append(findings, checkAtomicWrites(info)...)
 		findings = append(findings, checkArchitecture(info)...)
+		findings = append(findings, checkOffline(info)...)
 		findings = append(findings, checkNoPanic(info)...)
 		findings = append(findings, checkNoOSExit(info)...)
 		findings = append(findings, checkPermissions(info)...)
@@ -329,6 +331,9 @@ func checkArchitecture(info *fileInfo) []Finding {
 			continue
 		}
 		target := strings.TrimPrefix(path, modulePrefix)
+		if target == "internal/private" {
+			continue
+		}
 		if isAllowed(target, allowed) {
 			continue
 		}
@@ -442,5 +447,22 @@ func checkTestIsolation(info *fileInfo) []Finding {
 		}
 		return true
 	})
+	return findings
+}
+
+func checkOffline(info *fileInfo) []Finding {
+	if info.isTest || !strings.HasPrefix(info.dir, "internal/") || strings.HasPrefix(info.dir, "internal/harness") {
+		return nil
+	}
+	var findings []Finding
+	for _, spec := range info.file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			continue
+		}
+		if path == "net" || strings.HasPrefix(path, "net/") || strings.HasSuffix(path, "/internal/oauth") || strings.HasSuffix(path, "/internal/usage") {
+			findings = append(findings, info.add("offline-network", spec.Pos(), "offline session code must not import a network or OAuth client"))
+		}
+	}
 	return findings
 }

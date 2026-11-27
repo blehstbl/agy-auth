@@ -20,7 +20,7 @@ if (!binary) {
   console.error(`agy-auth: no prebuilt binary for ${platform}/${arch}.`);
   console.error(`Expected one of:\n  ${candidates.join("\n  ")}`);
   console.error("Install from source with:");
-  console.error("  go install github.com/fikrilal/agy-auth/cmd/agy-auth@latest");
+  console.error("  Build this offline fork from its local source; see README.md");
   process.exit(1);
 }
 

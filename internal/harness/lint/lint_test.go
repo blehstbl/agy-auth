@@ -148,3 +148,15 @@ func f() {}
 		t.Errorf("expected no findings, got %v", findings)
 	}
 }
+
+func TestOfflineNetworkBoundary(t *testing.T) {
+	for _, name := range []string{"cli", "agy", "desktop", "registry", "private"} {
+		findings := checkSource(t, "internal/"+name+"/online.go", `package example
+import "net/http"
+var _ = http.Get
+`)
+		if !hasRule(findings, "offline-network") {
+			t.Fatal("network client was allowed in " + name)
+		}
+	}
+}

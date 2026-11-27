@@ -2,48 +2,31 @@ package cli
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/fikrilal/agy-auth/internal/agy"
 	"github.com/fikrilal/agy-auth/internal/desktop"
+	"github.com/fikrilal/agy-auth/internal/private"
 	"github.com/fikrilal/agy-auth/internal/registry"
-	"github.com/fikrilal/agy-auth/internal/usage"
-	"golang.org/x/term"
 )
 
-var Version = "0.5.3"
+var Version = "0.6.0"
 
 type App struct {
-	In               io.Reader
-	Out              io.Writer
-	Err              io.Writer
-	Store            *registry.Store
-	Storage          *agy.Storage
-	Desktop          *desktop.Manager
-	Usage            usage.Provider
-	UsageFull        usage.FullProvider
-	UsageGroups      usage.GroupsProvider
-	UpdateURL        string
-	UpdateReleaseURL string
-	Now              func() time.Time
-	TTY              bool
-	OutTTY           bool
-	InTUI            bool
-	JSON             bool
-	NoColor          bool
-	Width            int
-	Height           int
-	Command          string
-	StdinFile        *os.File
-	StdoutFile       *os.File
-	StderrFile       *os.File
-	reader           *bufio.Reader
+	CheckCLI func() error
+	In       io.Reader
+	Out, Err io.Writer
+	Store    *registry.Store
+	Storage  *agy.Storage
+	Desktop  *desktop.Manager
 }
 
 func New() (*App, error) {
@@ -53,271 +36,221 @@ func New() (*App, error) {
 	}
 	storage := agy.DefaultStorage()
 	storage.Backup = store.Backups
-	var backupDir string
-	if store.Backups != nil {
-		backupDir = store.Backups.Dir
+	var desk *desktop.Manager
+	if os.Getenv("AGY_AUTH_AGY_TOKEN_FILE") == "" || os.Getenv("AGY_DESKTOP_HOME") != "" {
+		desk = desktop.NewManager("", "", "")
 	}
-	var deskMgr *desktop.Manager
-	if !isIsolatedCLIOverride() {
-		deskMgr = desktop.NewManager("", "", backupDir)
-	}
-	usageClient := usage.NewClient(Version)
-	updateURL := defaultUpdateURL
-	if custom := os.Getenv("AGY_AUTH_UPDATE_URL"); custom != "" {
-		updateURL = custom
-	}
-	updateReleaseURL := defaultUpdateReleaseURL
-	if custom := os.Getenv("AGY_AUTH_UPDATE_RELEASE_URL"); custom != "" {
-		updateReleaseURL = custom
-	}
-	return &App{
-		In:               os.Stdin,
-		Out:              os.Stdout,
-		Err:              os.Stderr,
-		Store:            store,
-		Storage:          storage,
-		Desktop:          deskMgr,
-		Usage:            usage.NewCache(usageClient),
-		UsageFull:        usage.NewFullCache(usageClient),
-		UsageGroups:      usageClient,
-		UpdateURL:        updateURL,
-		UpdateReleaseURL: updateReleaseURL,
-		Now:              time.Now,
-		TTY:              term.IsTerminal(int(os.Stdin.Fd())),
-		OutTTY:           term.IsTerminal(int(os.Stdout.Fd())),
-		StdinFile:        os.Stdin,
-		StdoutFile:       os.Stdout,
-		StderrFile:       os.Stderr,
-	}, nil
-}
-
-func isIsolatedCLIOverride() bool {
-	return os.Getenv("AGY_AUTH_AGY_TOKEN_FILE") != "" &&
-		os.Getenv("AGY_DESKTOP_HOME") == "" &&
-		os.Getenv("AGY_DESKTOP_CONFIG_DIR") == "" &&
-		os.Getenv("AGY_DESKTOP_DATA_DIR") == ""
+	return &App{In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Store: store, Storage: storage, Desktop: desk}, nil
 }
 
 func (a *App) Run(args []string) int {
-	args = a.extractGlobals(args)
-	if len(args) == 0 {
-		a.Command = "help"
-		if a.JSON {
-			return a.usageTop("no command specified")
+	if err := a.run(args); err != nil {
+		fmt.Fprintf(a.Err, "agy-auth: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func (a *App) run(args []string) error {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
+		fmt.Fprintln(a.Out, helpText)
+		return nil
+	}
+	cmd := args[0]
+	args = args[1:]
+	if cmd == "version" {
+		if len(args) > 0 {
+			return errors.New("version takes no options")
 		}
-		a.printHelp()
-		return 0
+		fmt.Fprintln(a.Out, Version)
+		return nil
 	}
-
-	command := args[0]
-	a.Command = canonicalCommand(command)
-	rest := args[1:]
-	if shouldCheckForUpdates(command, rest) {
-		defer a.maybeNotifyUpdate()
-	}
-	switch command {
-	case "help", "-h", "--help":
-		if len(rest) > 0 {
-			a.printCommandHelp(rest[0])
-		} else {
-			a.printHelp()
-		}
-		return 0
-	case "version", "--version", "-v":
-		return a.cmdVersion(rest)
-	case "list", "ls":
-		return a.cmdList(rest)
-	case "add":
-		return a.cmdAdd(rest)
-	case "login":
-		return a.cmdLogin(rest)
-	case "switch", "use":
-		return a.cmdSwitch(rest)
-	case "rotate":
-		return a.cmdRotate(rest)
-	case "remove", "rm":
-		return a.cmdRemove(rest)
-	case "alias":
-		return a.cmdAlias(rest)
-	case "status":
-		return a.cmdStatus(rest)
-	case "current":
-		return a.cmdCurrent(rest)
-	case "import":
-		return a.cmdImport(rest)
-	case "export":
-		return a.cmdExport(rest)
-	case "path", "paths":
-		return a.cmdPath(rest)
-	case "clean":
-		return a.cmdClean(rest)
-	case "config":
-		return a.cmdConfig(rest)
-	case "usage":
-		return a.cmdUsage(rest)
-	default:
-		return a.usageTop("unknown command %q", command)
-	}
-}
-
-func (a *App) extractGlobals(args []string) []string {
-	result := make([]string, 0, len(args))
-	for _, arg := range args {
-		switch arg {
-		case "--json":
-			a.JSON = true
-		case "--no-color":
-			a.NoColor = true
-		default:
-			result = append(result, arg)
-		}
-	}
-	return result
-}
-
-func (a *App) newFlagSet(name string) *flag.FlagSet {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	fs.Usage = func() {}
-	return fs
-}
-
-func (a *App) parseFlags(fs *flag.FlagSet, args []string) (bool, int) {
-	err := fs.Parse(reorderArgs(fs, args))
-	if err == nil {
-		return true, 0
-	}
-	if errors.Is(err, flag.ErrHelp) {
-		a.printCommandHelp(fs.Name())
-		return false, 0
-	}
-	if spec := specForName(fs.Name()); spec != nil {
-		return false, a.usage(spec, "%v", err)
-	}
-	return false, a.usageTop("%v", err)
-}
-
-// reorderArgs moves flags before positional arguments. Go's flag package stops
-// parsing at the first positional, but users naturally write
-// "import file.json --alias work".
-func reorderArgs(fs *flag.FlagSet, args []string) []string {
-	flags := make([]string, 0, len(args))
-	positional := make([]string, 0, len(args))
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	fs.SetOutput(a.Err)
+	alias := fs.String("alias", "", "account label for add")
+	target := fs.String("target", "all", "all, desktop, or cli; OS credential is shared")
+	asJSON := fs.Bool("json", false, "JSON output")
+	// Accept options after selectors, as users naturally type switch personal --target desktop.
+	var flags, selectors []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
-		if arg == "--" {
-			positional = append(positional, arg)
-			positional = append(positional, args[i+1:]...)
-			break
-		}
-		if len(arg) > 1 && arg[0] == '-' && arg != "-" {
+		if strings.HasPrefix(arg, "--") {
 			flags = append(flags, arg)
-			name := strings.TrimLeft(arg, "-")
-			hasValue := false
-			if eq := strings.IndexByte(name, '='); eq >= 0 {
-				name = name[:eq]
-				hasValue = true
-			}
-			definition := fs.Lookup(name)
-			if definition != nil && !hasValue && !isBoolFlag(definition) && i+1 < len(args) {
+			if (arg == "--alias" || arg == "--target") && i+1 < len(args) {
 				i++
 				flags = append(flags, args[i])
 			}
-			continue
-		}
-		positional = append(positional, arg)
-	}
-	return append(flags, positional...)
-}
-
-func isBoolFlag(definition *flag.Flag) bool {
-	type boolFlag interface{ IsBoolFlag() bool }
-	value, ok := definition.Value.(boolFlag)
-	return ok && value.IsBoolFlag()
-}
-
-func (a *App) failCode(code, hint, format string, args ...any) int {
-	return a.errorDoc(1, ErrorDoc{
-		Code:    code,
-		Message: fmt.Sprintf(format, args...),
-		Hint:    hint,
-	})
-}
-
-func (a *App) registryFailure(err error, action string) int {
-	if errors.Is(err, registry.ErrBackup) {
-		return a.failCode("backup_error", "Check the backup directory permissions.", "could not back up the account registry")
-	}
-	return a.failCode("registry_error", "Run `agy-auth status` to check storage health.", "%s", action)
-}
-
-func (a *App) errorDoc(exit int, doc ErrorDoc) int {
-	if a.JSON {
-		return a.emitJSONError(exit, doc)
-	}
-	fmt.Fprintf(a.Err, "error: %s\n", doc.Message)
-	if doc.Hint != "" {
-		fmt.Fprintf(a.Err, "hint: %s\n", doc.Hint)
-	}
-	return exit
-}
-
-func (a *App) warn(format string, args ...any) {
-	fmt.Fprintf(a.Err, "warning: "+format+"\n", args...)
-}
-
-func (a *App) now() time.Time {
-	if a.Now != nil {
-		return a.Now()
-	}
-	return time.Now()
-}
-
-func (a *App) promptWriter() io.Writer {
-	if a.JSON {
-		return a.Err
-	}
-	return a.Out
-}
-
-func (a *App) cmdVersion(args []string) int {
-	check := false
-	for _, arg := range args {
-		switch arg {
-		case "-h", "--help":
-			a.printCommandHelp("version")
-			return 0
-		case "--check":
-			check = true
-		default:
-			return a.usageFor("version", "version takes no arguments")
-		}
-	}
-	if check {
-		status, err := a.checkForUpdate(true)
-		if err != nil {
-			return a.failCode("update_check_failed", "Check network access to registry.npmjs.org and try again.", "could not check for updates")
-		}
-		if a.JSON {
-			_ = a.emitJSON(status)
-			return 0
-		}
-		fmt.Fprintf(a.Out, "agy-auth %s\n", status.Current)
-		if status.Latest != "" {
-			fmt.Fprintf(a.Out, "latest %s\n", status.Latest)
-		}
-		if status.Available {
-			fmt.Fprintf(a.Out, "update available\n  %s\n", updateInstructions)
 		} else {
-			fmt.Fprintln(a.Out, "up to date")
+			selectors = append(selectors, arg)
 		}
-		return 0
 	}
-	if a.JSON {
-		_ = a.emitJSON(map[string]string{"version": Version})
-		return 0
+	if err := fs.Parse(append(flags, selectors...)); errors.Is(err, flag.ErrHelp) {
+		return nil
+	} else if err != nil {
+		return err
 	}
-	fmt.Fprintf(a.Out, "agy-auth %s\n", Version)
-	a.maybeNotifyUpdate()
-	return 0
+	if *target != "all" && *target != "desktop" && *target != "cli" {
+		return errors.New("target must be all, desktop, or cli")
+	}
+	if err := private.Dir(a.Store.Dir); err != nil {
+		return err
+	}
+	unlock, err := private.Lock(filepath.Join(a.Store.Dir, "operation.lock"))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if cmd == "recover" {
+		return a.recover()
+	}
+	if _, err := os.Stat(a.journalPath()); err == nil {
+		return errors.New("unfinished switch: close all agy CLI sessions and run agy-auth recover")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	reg, err := a.Store.Load()
+	if err != nil {
+		return err
+	}
+	switch cmd {
+	case "list", "ls":
+		if fs.NArg() != 0 {
+			return errors.New("list takes no selectors")
+		}
+		if *asJSON {
+			data, err := json.MarshalIndent(reg, "", "  ")
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(a.Out, string(data))
+			return nil
+		}
+		for i, acc := range reg.Accounts {
+			mark := " "
+			if reg.Active == acc.ID {
+				mark = "*"
+			}
+			fmt.Fprintf(a.Out, "%s %d  %s\n", mark, i+1, acc.DisplayName())
+		}
+		return nil
+	case "status", "path":
+		fmt.Fprintf(a.Out, "Store: %s\nCLI token: %s\nDesktop token: %s\nOffline: yes\nShared OS credential: %s / %s\n", a.Store.Dir, a.Storage.FilePath, a.Storage.DesktopFilePath, a.Storage.Service, a.Storage.User)
+		if a.Desktop != nil {
+			fmt.Fprintf(a.Out, "Desktop profile: %s\n", a.Desktop.ConfigDir)
+		}
+		return nil
+	case "add":
+		if fs.NArg() != 0 {
+			return errors.New("add takes --alias, not a selector")
+		}
+		return a.add(*alias, *target)
+	case "switch", "use":
+		if fs.NArg() == 0 {
+			for i, acc := range reg.Accounts {
+				fmt.Fprintf(a.Out, "%d  %s\n", i+1, acc.DisplayName())
+			}
+			fmt.Fprint(a.Out, "Switch to: ")
+			line, err := bufio.NewReader(a.In).ReadString('\n')
+			if err != nil {
+				return err
+			}
+			selectors = []string{strings.TrimSpace(line)}
+		} else {
+			selectors = fs.Args()
+		}
+		if len(selectors) != 1 {
+			return errors.New("switch requires one account selector")
+		}
+		query := selectors[0]
+		if query == "-" {
+			query = reg.Previous
+			if query == "" {
+				return errors.New("no previous account")
+			}
+		}
+		acc, err := resolve(reg, query)
+		if err != nil {
+			return err
+		}
+		return a.switchTo(reg, acc, *target)
+	case "remove", "rm":
+		if fs.NArg() != 1 {
+			return errors.New("remove requires one account selector")
+		}
+		acc, err := resolve(reg, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		reg.Remove(acc.ID)
+		if err := a.Store.Save(reg); err != nil {
+			return err
+		}
+		if err := a.Store.DeleteToken(acc.ID); err != nil {
+			return err
+		}
+		if err := os.Remove(a.bundlePath(acc.ID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		fmt.Fprintln(a.Out, "Removed saved account; official application session remains signed in.")
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q; run agy-auth help", cmd)
+	}
+}
+
+func resolve(reg *registry.Registry, query string) (*registry.Account, error) {
+	matches := reg.Resolve(query)
+	if len(matches) != 1 {
+		return nil, errors.New("account selector must match exactly one saved account")
+	}
+	acc := matches[0]
+	return &acc, nil
+}
+
+const helpText = `agy-auth: offline Antigravity account switcher
+
+  add --alias personal [--target all|desktop|cli]
+  list [--json]
+  switch personal [--target all|desktop|cli]
+  switch -
+  remove personal
+  status
+  recover
+  version
+
+Authenticate using official Antigravity only. Close all agy CLI sessions before
+adding, switching, or recovering. Desktop closes and restarts automatically.
+CLI and Desktop share an OS credential: target selection cannot isolate accounts.
+Saved sessions and backups are encrypted; Google may still require sign-in if a
+session is revoked. No quota, OAuth, refresh, telemetry, or update requests.`
+
+// stopDesktop refuses to continue if process enumeration or shutdown fails.
+func (a *App) stopDesktop() (bool, error) {
+	if a.Desktop == nil {
+		return false, nil
+	}
+	running, pid, err := a.Desktop.IsRunning()
+	if err != nil {
+		return false, err
+	}
+	if !running {
+		return false, nil
+	}
+	if err := a.Desktop.Terminate(pid, 5*time.Second); err != nil {
+		return false, err
+	}
+	running, _, err = a.Desktop.IsRunning()
+	if err != nil {
+		return false, err
+	}
+	if running {
+		return false, desktop.ErrRunningProcess
+	}
+	return true, nil
+}
+func (a *App) restart(wasRunning bool) error {
+	if wasRunning && a.Desktop != nil {
+		return a.Desktop.Relaunch()
+	}
+	return nil
 }

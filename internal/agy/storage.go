@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/fikrilal/agy-auth/internal/private"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -272,6 +273,33 @@ func (s *Storage) SettingsFile() string {
 	return defaultSettingsFilePath(s.FilePath)
 }
 
+// CaptureKeyring captures the shared entry without choosing the file fallback.
+// An inaccessible keyring is an error, rather than being mistaken for absence.
+func (s *Storage) CaptureKeyring() ([]byte, error) {
+	if !s.KeyringAvailable() {
+		return nil, nil
+	}
+	raw, err := s.readKeyring()
+	if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, ErrNoCredentials) {
+		return nil, nil
+	}
+	return raw, err
+}
+
+func (s *Storage) RestoreKeyring(raw []byte) error {
+	if !s.KeyringAvailable() {
+		return nil
+	}
+	if raw != nil {
+		return s.writeKeyring(raw)
+	}
+	err := s.deleteKeyring()
+	if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, ErrNoCredentials) {
+		return nil
+	}
+	return err
+}
+
 func (s *Storage) SyncSettings(authMethod, projectID, region string) error {
 	return SyncSettings(s.SettingsFile(), authMethod, projectID, region)
 }
@@ -303,65 +331,11 @@ func keyringGet(service, user string) (string, error) {
 	}
 }
 
-func keyringSet(service, user, secret string) error {
-	ch := make(chan error, 1)
-	go func() { ch <- keyring.Set(service, user, secret) }()
-	select {
-	case err := <-ch:
-		return err
-	case <-time.After(keyringTimeout):
-		return errors.New("OS keyring timed out")
-	}
-}
-
-func keyringDelete(service, user string) error {
-	ch := make(chan error, 1)
-	go func() { ch <- keyring.Delete(service, user) }()
-	select {
-	case err := <-ch:
-		return err
-	case <-time.After(keyringTimeout):
-		return errors.New("OS keyring timed out")
-	}
-}
+// Mutations are synchronous: a timed-out goroutine could otherwise overwrite
+// credentials after a transaction has already rolled back.
+func keyringSet(service, user, secret string) error { return keyring.Set(service, user, secret) }
+func keyringDelete(service, user string) error      { return keyring.Delete(service, user) }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
-		return os.Chmod(path, mode)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	return os.Chmod(path, mode)
+	return private.WriteFile(path, data)
 }

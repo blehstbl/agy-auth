@@ -189,3 +189,11 @@ Production packages must not import `internal/harness`; the `architecture` lint 
 - [Internals](internals.md)
 - [Release process](release.md)
 - [Agent contract](../AGENTS.md)
+
+## Offline Windows fork additions
+
+The offline-network lint rejects network imports in production session packages. Session tests cover refreshed credentials, stopped-profile capture, encrypted bundles, exact rollback, interrupted recovery, exclusive locks and mismatched identities. Windows-specific tests verify protected DACLs and DPAPI round trips and corruption handling; POSIX mode assertions run only on POSIX hosts. Non-directory owner-scan errors are checked explicitly because Windows ReadDir may otherwise classify a file as a missing directory. The Mac app-bundle path test uses the host path separator.
+
+The original online CLI tests were replaced with lifecycle and recovery tests for the reduced command set; no network OAuth/quota implementation remains. See [ADR 0006](adr/0006-offline-windows-switcher.md).
+
+Git attributes enforce LF for source and docs so gofmt checks are stable on Windows checkouts. CI runs the same ci profile on Windows and Linux.

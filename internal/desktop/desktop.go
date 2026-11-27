@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fikrilal/agy-auth/internal/private"
 	"io"
 	"os"
 	"os/exec"
@@ -618,17 +619,7 @@ func findDefaultProcesses(binPath string) ([]int, error) {
 		}
 		return parseDarwinProcesses(string(out), binPath, selfPID), nil
 	case "windows":
-		image := "Antigravity.exe"
-		if binPath != "" {
-			if base := filepath.Base(binPath); strings.HasSuffix(strings.ToLower(base), ".exe") {
-				image = base
-			}
-		}
-		out, err := exec.Command("tasklist", "/FO", "CSV", "/NH", "/FI", "IMAGENAME eq "+image).Output()
-		if err != nil {
-			return nil, nil
-		}
-		return parseWindowsTasklist(string(out), image, selfPID), nil
+		return findWindowsProcesses(binPath)
 	default:
 		if pids, ok := findLinuxProcProcesses(selfPID); ok {
 			return pids, nil
@@ -878,41 +869,5 @@ func copyDir(src, dest string) error {
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return err
-	}
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, data) {
-		return os.Chmod(path, mode)
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".desktop-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer func() {
-		_ = os.Remove(tmpName)
-	}()
-
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := io.Copy(tmp, bytes.NewReader(data)); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return private.WriteFile(path, data)
 }
