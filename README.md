@@ -42,7 +42,7 @@ After switching, open the normal Antigravity app from your taskbar, Start menu o
 
 ## Shared credentials and targets
 
-Default `--target all` switches the Desktop profile and CLI settings/installation ID together. `--target cli` skips Desktop profile restoration; `--target desktop` skips CLI installation-ID restoration. Both always update the shared OS credential, both configured token fallback files, and CLI account-specific GCP settings. They do not provide independent concurrent account identities. Use `all` for the two-account workflow. A later Desktop capture refuses a mismatched Desktop identity after a CLI-only switch.
+In normal coupled mode, default `--target all` switches the Desktop profile and CLI settings/installation ID together. `--target cli` skips Desktop profile restoration; `--target desktop` skips CLI installation-ID restoration. Both always update the shared OS credential, both configured token fallback files, and CLI account-specific GCP settings. They do not provide independent concurrent account identities. Use `all` for the two-account workflow. A later Desktop capture refuses a mismatched Desktop identity after a CLI-only switch.
 
 No device or installation identifiers are invented. Existing official installation IDs and `.updaterId` are captured and restored. No quota monitoring, automatic account rotation, background polling, network OAuth, token refresh, telemetry, automatic updates, or API requests remain in the switcher. The official apps still communicate normally.
 
@@ -69,3 +69,11 @@ Tests use fake sessions and temporary directories, including A/B/A, preservation
 For a slow switch, run `agy-auth switch personal --timings` to print local stage durations. Timing output contains stage names and elapsed time, not credentials. Windows permissions are rechecked each time, but an already-correct protected ACL is not reapplied to descendants. Unchanged file contents are retained without a temp-file replacement while their permissions are still verified.
 
 On Windows, background helpers are stopped directly once no visible Antigravity window remains. Visible app windows retain graceful closure. The switcher verifies process exit before copying authentication files.
+
+## Separate Desktop and CLI accounts
+
+`agy-auth cli-account pro` stages the saved Pro credential in the official CLI file store and enables separate mode. Stop existing CLI sessions before changing that binding. Run `scripts/enable-file-cli.ps1` from Windows PowerShell to route `agy` through the official executable with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` scoped to that invocation. Restart PowerShell after installing the function. HOME, existing CLI conversations and settings remain in their usual location.
+
+Then `agy-auth switch ultra5x` changes Desktop only. Use `agy-auth switch ultra5x --with-cli` to switch both, or `agy-auth switch pro --target cli` to change only CLI. In separate mode, Desktop capture, writes and rollback exclude CLI credentials, settings and installation ID, so the separately authenticated CLI can remain running. Desktop keeps the shared Windows credential and its own fallback token; CLI uses its own file. `cli-account <alias>` explicitly changes the CLI binding. Combined switches require the CLI to be closed. CLI-only switches preserve the Desktop session. Current official CLI refresh results are saved before changing the CLI account.
+
+Applications that launch agy.exe directly do not use the PowerShell function; configure the same environment option in those applications. This is an internal option verified in the installed official CLI, not a documented stable public interface. Verify the account header after starting a new CLI. The official app still owns authentication and refresh. Separate consumer accounts running concurrently are not established as permitted by Google's terms; see the terms review.

@@ -1,6 +1,6 @@
 {
   "name": "@blehstbl/agy-auth-offline",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "description": "Offline local Antigravity session switcher for Windows",
   "license": "MIT",
   "author": "ahmad fikril <fikrildev@gmail.com>",
@@ -20,7 +20,8 @@
     "README.md",
     "LICENSE",
     "SECURITY.md",
-    "docs/terms-review.md"
+    "docs/terms-review.md",
+    "scripts/enable-file-cli.ps1"
   ],
   "scripts": {
     "build": "go build -o bin/agy-auth ./cmd/agy-auth",

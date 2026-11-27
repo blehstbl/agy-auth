@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -17,13 +18,14 @@ import (
 )
 
 type savedState struct {
-	Binding    string            `json:"binding"`
-	Version    int               `json:"version"`
-	Files      map[string][]byte `json:"files"`
-	Keyring    []byte            `json:"keyring"`
-	Desktop    desktop.Bundle    `json:"desktop,omitempty"`
-	HasDesktop bool              `json:"has_desktop"`
-	Restart    bool              `json:"restart"`
+	SkipKeyring bool              `json:"skip_keyring,omitempty"`
+	Binding     string            `json:"binding"`
+	Version     int               `json:"version"`
+	Files       map[string][]byte `json:"files"`
+	Keyring     []byte            `json:"keyring"`
+	Desktop     desktop.Bundle    `json:"desktop,omitempty"`
+	HasDesktop  bool              `json:"has_desktop"`
+	Restart     bool              `json:"restart"`
 }
 
 func (a *App) bundlePath(id string) string { return filepath.Join(a.Store.AccountsDir, id+".session") }
@@ -41,6 +43,9 @@ func (a *App) locations() map[string]string {
 func (a *App) capture(includeDesktop bool) (*savedState, error) {
 	state := &savedState{Binding: a.binding(), Version: 1, Files: map[string][]byte{}}
 	for name, path := range a.locations() {
+		if a.SeparateCLI && includeDesktop && (name == "cli_token" || name == "cli_id" || name == "settings") {
+			continue
+		}
 		if path == "" {
 			continue
 		}
@@ -142,8 +147,10 @@ func (a *App) rollback(state *savedState) error {
 			errs = append(errs, fmt.Errorf("restore %s: %w", name, err))
 		}
 	}
-	if err := a.Storage.RestoreKeyring(state.Keyring); err != nil {
-		errs = append(errs, err)
+	if !state.SkipKeyring {
+		if err := a.Storage.RestoreKeyring(state.Keyring); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -220,8 +227,10 @@ func (a *App) add(alias, target string) (result error) {
 			return err
 		}
 	}
-	if err := a.requireCLIStopped(); err != nil {
-		return err
+	if !a.SeparateCLI {
+		if err := a.requireCLIStopped(); err != nil {
+			return err
+		}
 	}
 	wasRunning, err := a.stopDesktop()
 	if err != nil {
@@ -267,6 +276,9 @@ func (a *App) add(alias, target string) (result error) {
 	if err := a.preserveDesktop(account.ID, state); err != nil {
 		return err
 	}
+	if err := a.preserveCLI(account.ID, state); err != nil {
+		return err
+	}
 	if err := a.saveState(a.bundlePath(account.ID), state); err != nil {
 		return err
 	}
@@ -303,8 +315,15 @@ func (a *App) recover() (result error) {
 func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target string, relaunch ...bool) (result error) {
 	mark := a.switchTimer()
 	defer mark("total")
-	if err := a.requireCLIStopped(); err != nil {
-		return err
+	if !a.SeparateCLI {
+		if err := a.requireCLIStopped(); err != nil {
+			return err
+		}
+	}
+	if reg.Config != nil && reg.Config.SeparateCLI && target == "all" {
+		if err := a.saveLiveCLI(reg); err != nil {
+			return err
+		}
 	}
 	incoming, err := a.loadState(a.bundlePath(account.ID))
 	if err != nil {
@@ -361,7 +380,15 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 			outgoingState.Files[k] = v
 		}
 	}
+	if cliRaw := before.Files["cli_token"]; len(cliRaw) > 0 && !sameIdentity(outgoingRaw, cliRaw) {
+		delete(outgoingState.Files, "cli_token")
+		delete(outgoingState.Files, "cli_id")
+		delete(outgoingState.Files, "settings")
+	}
 	if err := a.preserveDesktop(outgoing.ID, &outgoingState); err != nil {
+		return err
+	}
+	if err := a.preserveCLI(outgoing.ID, &outgoingState); err != nil {
 		return err
 	}
 	if err := a.saveState(a.bundlePath(outgoing.ID), &outgoingState); err != nil {
@@ -371,7 +398,17 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 		return err
 	}
 	mark("save outgoing session")
-	if outgoing.ID == account.ID {
+	needsCLIChange := target == "all" && !bytes.Equal(outgoingRaw, before.Files["cli_token"])
+	if outgoing.ID == account.ID && needsCLIChange {
+		incoming.Desktop = before.Desktop
+		incoming.HasDesktop = before.HasDesktop
+		raw = outgoingRaw
+		tf, _ = agy.ParseTokenFile(raw)
+	}
+	if outgoing.ID == account.ID && !needsCLIChange {
+		if reg.Config != nil && reg.Config.SeparateCLI && target == "all" {
+			reg.Config.CLIAccountID = account.ID
+		}
 		if reg.Active != account.ID {
 			reg.Previous = reg.Active
 			reg.Active = account.ID
@@ -405,18 +442,22 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 		return err
 	}
 	mark("write shared credential")
-	if err := private.WriteFile(a.Storage.FilePath, raw); err != nil {
-		return err
+	if !a.SeparateCLI {
+		if err := private.WriteFile(a.Storage.FilePath, raw); err != nil {
+			return err
+		}
 	}
 	if a.Storage.DesktopFilePath != "" {
 		if err := private.WriteFile(a.Storage.DesktopFilePath, raw); err != nil {
 			return err
 		}
 	}
-	if err := a.Storage.SyncSettings(tf.AuthMethod, tf.ProjectID, tf.Region); err != nil {
-		return err
+	if !a.SeparateCLI {
+		if err := a.Storage.SyncSettings(tf.AuthMethod, tf.ProjectID, tf.Region); err != nil {
+			return err
+		}
 	}
-	if target != "desktop" {
+	if target != "desktop" && !a.SeparateCLI {
 		if err := a.restoreID(incoming, "cli_id"); err != nil {
 			return err
 		}
@@ -433,8 +474,13 @@ func (a *App) switchTo(reg *registry.Registry, account *registry.Account, target
 		}
 	}
 	mark("restore Desktop session")
-	reg.Previous = outgoing.ID
+	if reg.Active != account.ID {
+		reg.Previous = outgoing.ID
+	}
 	reg.Active = account.ID
+	if reg.Config != nil && reg.Config.SeparateCLI && target == "all" {
+		reg.Config.CLIAccountID = account.ID
+	}
 	for i := range reg.Accounts {
 		if reg.Accounts[i].ID == account.ID {
 			reg.Accounts[i].LastUsedAt = time.Now().UTC()
@@ -555,4 +601,23 @@ func (a *App) switchTimer() func(string) {
 		}
 		last = now
 	}
+}
+
+// Desktop-only capture must retain the account's previously captured CLI ID,
+// without including or restoring the live CLI's independently selected ID.
+func (a *App) preserveCLI(id string, state *savedState) error {
+	if _, ok := state.Files["cli_id"]; ok {
+		return nil
+	}
+	old, err := a.loadState(a.bundlePath(id))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if value, ok := old.Files["cli_id"]; ok {
+		state.Files["cli_id"] = value
+	}
+	return nil
 }

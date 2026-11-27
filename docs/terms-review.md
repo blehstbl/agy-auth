@@ -28,3 +28,7 @@ This fork cannot be described as approved by Google or reliably compliant with c
 ## Practical recommendation
 
 For the clearest published basis, switch through official sign-out/sign-in and keep use within your account's plan and applicable rules. Obtain explicit clarification from Google before relying on a third-party session-restoring tool. Merely launching the switcher yourself, paying for two accounts, or keeping it offline is insufficient evidence of permission. No accounts were switched, no authenticated requests were made, and no terms-enforcement behavior was tested during development.
+
+## Separate CLI extension
+
+The separate CLI option scopes the installed official CLI's internal force-file storage flag to its launcher and keeps Desktop and CLI auth stores independent. It introduces no quota calls, automatic rotation or unofficial refresh. This is technical isolation, not a policy exemption. [Google-hosted forum guidance on concurrent paid accounts](https://discuss.ai.google.dev/t/tos-clarification-parallel-antigravity-acp-sessions-across-multiple-paid-ai-pro-accounts-in-t3-code/200536/2) describes concurrent multiple consumer accounts on a single host as unsupported and potentially subject to automated suspension. That is forum guidance rather than an amendment to the binding terms, and it does not specifically authorize using different accounts in Desktop and CLI.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -384,5 +385,128 @@ func TestSwitchTimingDiagnosticsDoNotExposeCredentials(t *testing.T) {
 		if strings.Contains(output, secret) {
 			t.Fatal("timing output leaked a credential")
 		}
+	}
+}
+
+func TestSeparateCLIAccountSurvivesDesktopSwitchAndRollback(t *testing.T) {
+	a := testApp(t)
+	live(t, a, "ultra", "ultra-access")
+	command(t, a, "add", "--alias", "ultra")
+	live(t, a, "pro", "pro-access")
+	command(t, a, "add", "--alias", "pro")
+	command(t, a, "cli-account", "pro")
+	originalCLI, err := os.ReadFile(a.Storage.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalID, err := os.ReadFile(a.locations()["cli_id"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A separately authenticated CLI may be running during a Desktop switch.
+	a.CheckCLI = func() error { return errors.New("CLI is running") }
+	command(t, a, "switch", "ultra")
+	cli, err := os.ReadFile(a.Storage.FilePath)
+	if err != nil || !bytes.Equal(cli, originalCLI) {
+		t.Fatal("Desktop switch changed CLI credentials")
+	}
+	id, err := os.ReadFile(a.locations()["cli_id"])
+	if err != nil || !bytes.Equal(id, originalID) {
+		t.Fatal("Desktop switch changed CLI installation ID")
+	}
+	desktopToken, err := os.ReadFile(a.Storage.DesktopFilePath)
+	if err != nil || !bytes.Contains(desktopToken, []byte("ultra-access")) {
+		t.Fatal("Desktop did not switch to Ultra")
+	}
+	before, err := a.capture(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cli_token", "cli_id", "settings"} {
+		if _, ok := before.Files[name]; ok {
+			t.Fatal("Desktop rollback includes CLI state")
+		}
+	}
+	refreshed := token(t, "pro", "official-cli-refreshed")
+	if err := private.WriteFile(a.Storage.FilePath, refreshed); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.rollback(before); err != nil {
+		t.Fatal(err)
+	}
+	cli, err = os.ReadFile(a.Storage.FilePath)
+	if err != nil || !bytes.Equal(cli, refreshed) {
+		t.Fatal("Desktop rollback overwrote concurrent CLI refresh")
+	}
+	if a.Run([]string{"switch", "pro", "--target", "all"}) == 0 {
+		t.Fatal("combined switch ignored the running CLI")
+	}
+}
+
+func TestExplicitCLIAndCombinedSwitches(t *testing.T) {
+	a := testApp(t)
+	live(t, a, "ultra", "ultra-access")
+	command(t, a, "add", "--alias", "ultra")
+	live(t, a, "pro", "pro-access")
+	command(t, a, "add", "--alias", "pro")
+	command(t, a, "cli-account", "pro")
+	command(t, a, "switch", "ultra")
+	// Desktop is already Ultra, but --with-cli must still change the Pro CLI.
+	command(t, a, "switch", "ultra", "--with-cli")
+	id, err := os.ReadFile(a.locations()["cli_id"])
+	if err != nil || string(id) != "id-ultra" {
+		t.Fatal("combined switch restored the other account's CLI ID")
+	}
+	cli, err := os.ReadFile(a.Storage.FilePath)
+	if err != nil || !bytes.Contains(cli, []byte("ultra-access")) {
+		t.Fatal("combined same-Desktop switch did not update CLI")
+	}
+	stale := token(t, "ultra", "stale-access")
+	var staleDocument map[string]any
+	if err := json.Unmarshal(stale, &staleDocument); err != nil {
+		t.Fatal(err)
+	}
+	staleDocument["token"].(map[string]any)["expiry"] = "2000-01-01T00:00:00Z"
+	stale, _ = json.Marshal(staleDocument)
+	if err := private.WriteFile(a.Storage.FilePath, stale); err != nil {
+		t.Fatal(err)
+	}
+	command(t, a, "switch", "ultra", "--with-cli")
+	refreshedCLI, err := os.ReadFile(a.Storage.FilePath)
+	if err != nil || !bytes.Contains(refreshedCLI, []byte("ultra-access")) {
+		t.Fatal("combined switch retained stale CLI credentials for the same identity")
+	}
+	command(t, a, "switch", "pro", "--target", "cli")
+	cli, err = os.ReadFile(a.Storage.FilePath)
+	if err != nil || !bytes.Contains(cli, []byte("pro-access")) {
+		t.Fatal("CLI-only switch failed")
+	}
+	desk, err := os.ReadFile(a.Storage.DesktopFilePath)
+	if err != nil || !bytes.Contains(desk, []byte("ultra-access")) {
+		t.Fatal("CLI-only switch modified Desktop credentials")
+	}
+	cookies, err := os.ReadFile(filepath.Join(a.Desktop.ConfigDir, "Network", "Cookies"))
+	if err != nil || string(cookies) != "cookie-ultra" {
+		t.Fatal("CLI-only switch modified Desktop profile")
+	}
+	command(t, a, "switch", "pro", "--with-cli")
+	desk, err = os.ReadFile(a.Storage.DesktopFilePath)
+	if err != nil || !bytes.Contains(desk, []byte("pro-access")) {
+		t.Fatal("combined switch failed")
+	}
+	reg, err := a.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reg.Config.CLIAccountID != reg.Active {
+		t.Fatal("CLI selection metadata was not updated")
+	}
+}
+
+func TestCLISetupRecoverySkipsOSCredential(t *testing.T) {
+	// With no files or Desktop in this state, recovery must never call Storage.
+	app := &App{}
+	if err := app.rollback(&savedState{SkipKeyring: true}); err != nil {
+		t.Fatal(err)
 	}
 }

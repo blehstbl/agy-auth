@@ -18,16 +18,17 @@ import (
 	"github.com/fikrilal/agy-auth/internal/registry"
 )
 
-var Version = "0.6.2"
+var Version = "0.6.3"
 
 type App struct {
-	CheckCLI func() error
-	Timings  bool
-	In       io.Reader
-	Out, Err io.Writer
-	Store    *registry.Store
-	Storage  *agy.Storage
-	Desktop  *desktop.Manager
+	SeparateCLI bool
+	CheckCLI    func() error
+	Timings     bool
+	In          io.Reader
+	Out, Err    io.Writer
+	Store       *registry.Store
+	Storage     *agy.Storage
+	Desktop     *desktop.Manager
 }
 
 func New() (*App, error) {
@@ -69,7 +70,8 @@ func (a *App) run(args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(a.Err)
 	alias := fs.String("alias", "", "account label for add")
-	target := fs.String("target", "all", "all, desktop, or cli; OS credential is shared")
+	target := fs.String("target", "all", "desktop, cli, or all")
+	withCLI := fs.Bool("with-cli", false, "switch the CLI account as well as Desktop")
 	asJSON := fs.Bool("json", false, "JSON output")
 	timings := fs.Bool("timings", false, "print local switch stage durations")
 	relaunch := fs.Bool("relaunch", false, "launch Desktop after switching")
@@ -116,7 +118,37 @@ func (a *App) run(args []string) error {
 	if err != nil {
 		return err
 	}
+	a.SeparateCLI = reg.Config != nil && reg.Config.SeparateCLI
+	explicitTarget := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "target" {
+			explicitTarget = true
+		}
+	})
+	if *withCLI {
+		if cmd != "switch" && cmd != "use" {
+			return errors.New("--with-cli is a switch option")
+		}
+		if explicitTarget && *target != "all" {
+			return errors.New("--with-cli cannot be combined with a different --target")
+		}
+		*target = "all"
+	} else if a.SeparateCLI && !explicitTarget && (cmd == "switch" || cmd == "use" || cmd == "add") {
+		*target = "desktop"
+	}
+	if a.SeparateCLI && cmd == "add" && *target != "desktop" {
+		return errors.New("add captures Desktop in separate mode; use cli-account to select a saved CLI account")
+	}
 	switch cmd {
+	case "cli-account":
+		if fs.NArg() != 1 {
+			return errors.New("cli-account requires one saved account selector")
+		}
+		acc, err := resolve(reg, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		return a.configureSeparateCLI(reg, acc)
 	case "list", "ls":
 		if fs.NArg() != 0 {
 			return errors.New("list takes no selectors")
@@ -141,6 +173,11 @@ func (a *App) run(args []string) error {
 		fmt.Fprintf(a.Out, "Store: %s\nCLI token: %s\nDesktop token: %s\nOffline: yes\nShared OS credential: %s / %s\n", a.Store.Dir, a.Storage.FilePath, a.Storage.DesktopFilePath, a.Storage.Service, a.Storage.User)
 		if a.Desktop != nil {
 			fmt.Fprintf(a.Out, "Desktop profile: %s\n", a.Desktop.ConfigDir)
+		}
+		if a.SeparateCLI {
+			if acc := reg.FindByID(reg.Config.CLIAccountID); acc != nil {
+				fmt.Fprintf(a.Out, "Separate CLI file account: %s\nDesktop switching leaves CLI credentials unchanged.\n", acc.DisplayName())
+			}
 		}
 		return nil
 	case "add":
@@ -175,6 +212,12 @@ func (a *App) run(args []string) error {
 		acc, err := resolve(reg, query)
 		if err != nil {
 			return err
+		}
+		if a.SeparateCLI && *target == "cli" {
+			return a.configureSeparateCLI(reg, acc)
+		}
+		if *target == "all" {
+			a.SeparateCLI = false
 		}
 		return a.switchTo(reg, acc, *target, *relaunch)
 	case "remove", "rm":
@@ -215,17 +258,21 @@ const helpText = `agy-auth: offline Antigravity account switcher
 
   add --alias personal [--target all|desktop|cli]
   list [--json]
-  switch personal [--target all|desktop|cli] [--relaunch] [--timings]
+  switch personal [--with-cli | --target cli] [--relaunch] [--timings]
   switch -
+  cli-account pro
   remove personal
   status
   recover
   version
 
 Authenticate using official Antigravity only. Close all agy CLI sessions before
-adding, switching, or recovering. Switching leaves Desktop closed by default.
+adding, switching, or recovering, except separate Desktop switches.
+Switching leaves Desktop closed by default.
 Use --relaunch to open Desktop after switching, or launch it yourself.
-CLI and Desktop share an OS credential: target selection cannot isolate accounts.
+Once CLI isolation is configured, switch changes Desktop only by default.
+Use --with-cli to change both accounts, or --target cli to change only CLI.
+The official CLI must launch with AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1.
 Saved sessions and backups are encrypted; Google may still require sign-in if a
 session is revoked. No quota, OAuth, refresh, telemetry, or update requests.`
 

@@ -74,6 +74,8 @@ func (a Account) DisplayName() string {
 }
 
 type Config struct {
+	SeparateCLI         bool   `json:"separate_cli,omitempty"`
+	CLIAccountID        string `json:"cli_account_id,omitempty"`
 	LiveIntervalSeconds int    `json:"live_interval_seconds,omitempty"`
 	SnapshotEncryption  string `json:"snapshot_encryption,omitempty"`
 }

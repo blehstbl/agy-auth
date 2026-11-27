@@ -199,3 +199,5 @@ The original online CLI tests were replaced with lifecycle and recovery tests fo
 Git attributes enforce LF for source and docs so gofmt checks are stable on Windows checkouts. CI runs the same ci profile on Windows and Linux.
 
 Private-write regression tests verify unchanged file identity, changed writes, repair of externally weakened Windows DACLs and credential-free switch timing diagnostics.
+
+Separate-CLI tests ensure Desktop switching and rollback preserve a concurrently refreshed CLI file; CLI setup recovery must skip the shared OS credential. Probes of the official CLI use fake tokens and block remote requests.
